@@ -1,12 +1,23 @@
-import { useEffect, useState } from 'react';
-import { Check, Home } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Cloud, Home, User as UserIcon } from 'lucide-react';
+import { AssistanceFinanceView } from './components/AssistanceFinanceView';
+import { AuthModal, CloudSyncState } from './components/AuthModal';
 import { DMVGuidesView } from './components/DMVGuidesView';
 import { ExploreDeck } from './components/ExploreDeck';
+import { HomebuyingChatbot } from './components/HomebuyingChatbot';
+import { NeighborhoodQuizView } from './components/NeighborhoodQuizView';
 import { SearchKitView } from './components/SearchKitView';
 import { SurveyFlow } from './components/SurveyFlow';
 import { WelcomeView } from './components/WelcomeView';
 import { DEFAULT_SURVEY_ANSWERS, loadDMVHomeBank } from './data/dmvData';
-import { AppView, HomeCandidate, HomeRating, SurveyAnswers } from './types/homebuying';
+import { useFirebaseAuth } from './firebase';
+import {
+  CloudSavedState,
+  deleteCloudProgress,
+  loadCloudProgress,
+  saveCloudProgress,
+} from './services/progressService';
+import { AppView, DMVAreaId, HomeCandidate, HomeRating, SurveyAnswers } from './types/homebuying';
 
 const STORAGE_KEY = 'potomac_folio_state_v2';
 
@@ -61,9 +72,9 @@ const PATH_STEPS: PathStepMeta[] = [
     dotFill: 'bg-[#269789]',
   },
   {
-    id: 'guides',
+    id: 'assistance-finance',
     stepNum: 4,
-    label: 'Guides & Tips',
+    label: 'Investigate Assistance & Finance Options',
     activeBg: 'bg-[#3A2B6D]',
     activeBorder: 'border-[#3A2B6D]',
     completedBg: 'bg-[#3A2B6D]/12',
@@ -72,6 +83,30 @@ const PATH_STEPS: PathStepMeta[] = [
     badgeFill: 'bg-[#3A2B6D]',
     dotFill: 'bg-[#3A2B6D]',
   },
+  {
+    id: 'neighborhood-quiz',
+    stepNum: 5,
+    label: 'DMV Neighborhood Quiz',
+    activeBg: 'bg-[#CE4C6D]',
+    activeBorder: 'border-[#CE4C6D]',
+    completedBg: 'bg-[#CE4C6D]/14',
+    completedBorder: 'border-[#CE4C6D]/55',
+    completedText: 'text-[#9F2D4B]',
+    badgeFill: 'bg-[#CE4C6D]',
+    dotFill: 'bg-[#CE4C6D]',
+  },
+  {
+    id: 'guides',
+    stepNum: 6,
+    label: 'Guides & Tips',
+    activeBg: 'bg-[#217D8E]',
+    activeBorder: 'border-[#217D8E]',
+    completedBg: 'bg-[#31A0B3]/16',
+    completedBorder: 'border-[#31A0B3]/60',
+    completedText: 'text-[#186473]',
+    badgeFill: 'bg-[#31A0B3]',
+    dotFill: 'bg-[#31A0B3]',
+  },
 ];
 
 interface SavedState {
@@ -79,6 +114,8 @@ interface SavedState {
   step: number;
   hasCompletedSurvey: boolean;
   hasVisitedSearchKit?: boolean;
+  hasVisitedAssistance?: boolean;
+  hasVisitedQuiz?: boolean;
   hasVisitedGuides?: boolean;
   ratings: HomeRating[];
   view: AppView;
@@ -96,6 +133,7 @@ function loadSavedState(): SavedState | null {
 
 export default function App() {
   const initial = loadSavedState();
+  const { user, authReady } = useFirebaseAuth();
 
   const [homes, setHomes] = useState<HomeCandidate[]>([]);
   const [loadingHomes, setLoadingHomes] = useState(true);
@@ -110,11 +148,40 @@ export default function App() {
   const [hasVisitedSearchKit, setHasVisitedSearchKit] = useState<boolean>(
     initial?.hasVisitedSearchKit || false
   );
+  const [hasVisitedAssistance, setHasVisitedAssistance] = useState<boolean>(
+    initial?.hasVisitedAssistance || false
+  );
+  const [hasVisitedQuiz, setHasVisitedQuiz] = useState<boolean>(
+    initial?.hasVisitedQuiz || false
+  );
   const [hasVisitedGuides, setHasVisitedGuides] = useState<boolean>(
     initial?.hasVisitedGuides || false
   );
   const [ratings, setRatings] = useState<HomeRating[]>(initial?.ratings || []);
   const [view, setView] = useState<AppView>(initial?.view || 'welcome');
+
+  // Auth modal & cloud sync state
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [syncState, setSyncState] = useState<CloudSyncState>('idle');
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const cloudHydratedRef = useRef<boolean>(false);
+  const cloudDocExistsRef = useRef<boolean>(false);
+  const skipNextAutoSaveRef = useRef<boolean>(false);
+
+  const currentCloudPayload: CloudSavedState = {
+    answers,
+    step: surveyStep,
+    hasCompletedSurvey,
+    hasVisitedSearchKit,
+    hasVisitedAssistance,
+    hasVisitedQuiz,
+    hasVisitedGuides,
+    ratings,
+    view,
+  };
+  const latestPayloadRef = useRef<CloudSavedState>(currentCloudPayload);
+  latestPayloadRef.current = currentCloudPayload;
 
   useEffect(() => {
     let active = true;
@@ -140,6 +207,8 @@ export default function App() {
         step: surveyStep,
         hasCompletedSurvey,
         hasVisitedSearchKit,
+        hasVisitedAssistance,
+        hasVisitedQuiz,
         hasVisitedGuides,
         ratings,
         view,
@@ -148,7 +217,141 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [answers, surveyStep, hasCompletedSurvey, hasVisitedSearchKit, hasVisitedGuides, ratings, view]);
+  }, [
+    answers,
+    surveyStep,
+    hasCompletedSurvey,
+    hasVisitedSearchKit,
+    hasVisitedAssistance,
+    hasVisitedQuiz,
+    hasVisitedGuides,
+    ratings,
+    view,
+  ]);
+
+  // Load saved progress from Firestore when a verified user signs in
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user || !user.emailVerified || !user.email) {
+      cloudHydratedRef.current = false;
+      cloudDocExistsRef.current = false;
+      setSyncState('idle');
+      setSyncError(null);
+      return;
+    }
+
+    let cancelled = false;
+    cloudHydratedRef.current = false;
+    setSyncState('loading');
+    setSyncError(null);
+
+    loadCloudProgress(user.uid)
+      .then(async (saved) => {
+        if (cancelled) return;
+        if (saved) {
+          cloudDocExistsRef.current = true;
+          skipNextAutoSaveRef.current = true;
+          setAnswers({ ...DEFAULT_SURVEY_ANSWERS, ...saved.answers });
+          setSurveyStep(saved.step);
+          setHasCompletedSurvey(saved.hasCompletedSurvey);
+          setHasVisitedSearchKit(saved.hasVisitedSearchKit);
+          setHasVisitedAssistance(saved.hasVisitedAssistance);
+          setHasVisitedQuiz(saved.hasVisitedQuiz);
+          setHasVisitedGuides(saved.hasVisitedGuides);
+          setRatings(saved.ratings);
+          setView(saved.view);
+          cloudHydratedRef.current = true;
+          setSyncState('saved');
+          setLastSavedAt(new Date());
+        } else {
+          // Brand-new account: persist current browser session right away
+          await saveCloudProgress(user.uid, user.email as string, latestPayloadRef.current, false);
+          if (cancelled) return;
+          cloudDocExistsRef.current = true;
+          cloudHydratedRef.current = true;
+          setSyncState('saved');
+          setLastSavedAt(new Date());
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('Could not load saved progress:', err);
+        setSyncState('error');
+        setSyncError('Could not load cloud progress right now.');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user?.uid, user?.emailVerified, user?.email]);
+
+  // Debounced auto-save to Firestore whenever state changes for a verified user
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified || !user.email) return;
+    if (!cloudHydratedRef.current) return;
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setSyncState('saving');
+      setSyncError(null);
+      saveCloudProgress(
+        user.uid,
+        user.email as string,
+        latestPayloadRef.current,
+        cloudDocExistsRef.current
+      )
+        .then(() => {
+          cloudDocExistsRef.current = true;
+          setSyncState('saved');
+          setLastSavedAt(new Date());
+        })
+        .catch((err) => {
+          console.error('Auto-save failed:', err);
+          setSyncState('error');
+          setSyncError('Could not save progress right now.');
+        });
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    authReady,
+    user?.uid,
+    user?.emailVerified,
+    user?.email,
+    answers,
+    surveyStep,
+    hasCompletedSurvey,
+    hasVisitedSearchKit,
+    hasVisitedAssistance,
+    hasVisitedQuiz,
+    hasVisitedGuides,
+    ratings,
+    view,
+  ]);
+
+  const handleManualCloudSave = useCallback(async () => {
+    if (!user || !user.emailVerified || !user.email) return;
+    setSyncState('saving');
+    setSyncError(null);
+    try {
+      await saveCloudProgress(
+        user.uid,
+        user.email,
+        latestPayloadRef.current,
+        cloudDocExistsRef.current
+      );
+      cloudDocExistsRef.current = true;
+      setSyncState('saved');
+      setLastSavedAt(new Date());
+    } catch (err) {
+      console.error('Manual save failed:', err);
+      setSyncState('error');
+      setSyncError('Could not save progress right now.');
+    }
+  }, [user]);
 
   const handleUpdateAnswers = (patch: Partial<SurveyAnswers>) => {
     setAnswers((prev) => ({ ...prev, ...patch }));
@@ -162,6 +365,7 @@ export default function App() {
 
   const handleFillSample = () => {
     setAnswers({
+      locationRequirement: 'open_dmv',
       areas: ['dc', 'montgomery_md', 'arlington_alexandria_va'],
       isFirstTimeBuyer: true,
       monthlyBudget: 3500,
@@ -199,10 +403,13 @@ export default function App() {
   };
 
   const handleResetAll = () => {
+    skipNextAutoSaveRef.current = true;
     setAnswers(DEFAULT_SURVEY_ANSWERS);
     setSurveyStep(1);
     setHasCompletedSurvey(false);
     setHasVisitedSearchKit(false);
+    setHasVisitedAssistance(false);
+    setHasVisitedQuiz(false);
     setHasVisitedGuides(false);
     setRatings([]);
     setView('welcome');
@@ -211,22 +418,54 @@ export default function App() {
     } catch {
       // ignore
     }
+    if (user && user.emailVerified && cloudDocExistsRef.current) {
+      cloudDocExistsRef.current = false;
+      deleteCloudProgress(user.uid)
+        .then(() => {
+          setLastSavedAt(null);
+          setSyncState('idle');
+        })
+        .catch((err) => {
+          console.error('Could not clear cloud progress:', err);
+        });
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const navigateTo = (nextView: AppView) => {
     if (nextView === 'search-kit') setHasVisitedSearchKit(true);
+    if (nextView === 'assistance-finance') setHasVisitedAssistance(true);
+    if (nextView === 'neighborhood-quiz') setHasVisitedQuiz(true);
     if (nextView === 'guides') setHasVisitedGuides(true);
     setView(nextView);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleApplyQuizArea = (areaId: DMVAreaId) => {
+    setAnswers((prev) => ({
+      ...prev,
+      areas: [areaId, ...prev.areas.filter((a) => a !== areaId)],
+    }));
+    navigateTo('search-kit');
+  };
+
   const isStepCompleted = (stepId: AppView): boolean => {
     if (stepId === 'survey') return hasCompletedSurvey;
     if (stepId === 'explore') {
-      return ratings.length >= 3 || (ratings.length >= 1 && (view === 'search-kit' || view === 'guides' || hasVisitedSearchKit));
+      return (
+        ratings.length >= 3 ||
+        (ratings.length >= 1 &&
+          (view === 'search-kit' ||
+            view === 'assistance-finance' ||
+            view === 'neighborhood-quiz' ||
+            view === 'guides' ||
+            hasVisitedSearchKit))
+      );
     }
     if (stepId === 'search-kit') return hasVisitedSearchKit && view !== 'search-kit';
+    if (stepId === 'assistance-finance')
+      return hasVisitedAssistance && view !== 'assistance-finance';
+    if (stepId === 'neighborhood-quiz') return hasVisitedQuiz && view !== 'neighborhood-quiz';
     if (stepId === 'guides') return hasVisitedGuides && view !== 'guides';
     return false;
   };
@@ -250,8 +489,31 @@ export default function App() {
             </span>
           </button>
 
-          {/* Start Over Action */}
-          <div className="shrink-0">
+          {/* Account Login & Start Over Actions */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
+                user
+                  ? 'border-[#269789]/55 bg-[#269789]/12 text-[#155E56] hover:bg-[#269789]/20'
+                  : 'border-[#CE4C6D] bg-[#CE4C6D] text-white hover:bg-[#B03656]'
+              }`}
+            >
+              {user ? (
+                <>
+                  <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="max-w-[150px] sm:max-w-[200px] truncate">
+                    {user.email}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <UserIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Sign In to Save</span>
+                </>
+              )}
+            </button>
             <button
               type="button"
               onClick={handleResetAll}
@@ -265,9 +527,9 @@ export default function App() {
         {/* Cute Bubbly Journey Path that colors in with completion */}
         <nav
           aria-label="Homebuying adventure path"
-          className="border-t border-[#EAE4F2] bg-[#FBF8F4]/80 px-6 py-3 overflow-x-auto"
+          className="border-t border-[#EAE4F2] bg-[#FBF8F4]/80 px-4 sm:px-6 py-3 overflow-x-auto"
         >
-          <ol className="max-w-5xl mx-auto flex items-center justify-start md:justify-center gap-2 sm:gap-3 min-w-max">
+          <ol className="max-w-7xl mx-auto flex items-center justify-start xl:justify-center gap-1.5 sm:gap-2 min-w-max">
             {PATH_STEPS.map((step, idx) => {
               const isActive = view === step.id;
               const completed = isStepCompleted(step.id);
@@ -347,7 +609,8 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1">
-        {loadingHomes && view !== 'welcome' && view !== 'survey' && view !== 'guides' ? (
+        {loadingHomes &&
+        (view === 'explore' || view === 'search-kit') ? (
           <div className="max-w-3xl mx-auto px-6 py-20 text-center">
             <p className="text-base font-medium text-[#3E3757]">Loading DMV home examples...</p>
           </div>
@@ -396,7 +659,22 @@ export default function App() {
                   setSurveyStep(1);
                   navigateTo('survey');
                 }}
+                onOpenAssistanceFinance={() => navigateTo('assistance-finance')}
+                onOpenNeighborhoodQuiz={() => navigateTo('neighborhood-quiz')}
               />
+            )}
+
+            {view === 'assistance-finance' && (
+              <AssistanceFinanceView
+                answers={answers}
+                onUpdateAnswers={handleUpdateAnswers}
+                onGoToNeighborhoodQuiz={() => navigateTo('neighborhood-quiz')}
+                onBackToSearchKit={() => navigateTo('search-kit')}
+              />
+            )}
+
+            {view === 'neighborhood-quiz' && (
+              <NeighborhoodQuizView onApplyAreaAndSearch={handleApplyQuizArea} />
             )}
 
             {view === 'guides' && (
@@ -441,6 +719,19 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* Login / Saved Progress Modal */}
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        syncState={syncState}
+        lastSavedAt={lastSavedAt}
+        syncError={syncError}
+        onSaveNow={handleManualCloudSave}
+      />
+
+      {/* Floating AI Homebuying Helper */}
+      <HomebuyingChatbot answers={answers} currentView={view} />
     </div>
   );
 }

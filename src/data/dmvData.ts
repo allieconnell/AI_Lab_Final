@@ -59,6 +59,7 @@ export const RANKING_ITEMS: RankingItemMeta[] = [
 export const DEFAULT_PRIORITY_RANKING: RankItemId[] = RANKING_ITEMS.map((item) => item.id);
 
 export const DEFAULT_SURVEY_ANSWERS: SurveyAnswers = {
+  locationRequirement: null,
   areas: [],
   isFirstTimeBuyer: null,
   monthlyBudget: 3200,

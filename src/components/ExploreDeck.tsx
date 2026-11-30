@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Heart, RotateCcw, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, Heart, RotateCcw, X } from 'lucide-react';
 import {
   DownPaymentMode,
   HomeCandidate,
@@ -34,9 +34,14 @@ export const ExploreDeck: React.FC<ExploreDeckProps> = ({
   onEditSurvey,
 }) => {
   const [downMode, setDownMode] = useState<DownPaymentMode>('my_savings');
+  const [showBreakdown, setShowBreakdown] = useState<boolean>(false);
 
   const ratedIds = new Set(ratings.map((r) => r.listingId));
-  const likedCount = ratings.filter((r) => r.decision === 'like').length;
+  const likedHomes = ratings
+    .filter((r) => r.decision === 'like')
+    .map((r) => homes.find((h) => h.listing_id === r.listingId))
+    .filter((h): h is HomeCandidate => Boolean(h));
+  const likedCount = likedHomes.length;
 
   const unseenScored = homes
     .filter((h) => !ratedIds.has(h.listing_id))
@@ -70,36 +75,84 @@ export const ExploreDeck: React.FC<ExploreDeckProps> = ({
   }, [currentHome, onRateHome]);
 
   if (!currentHome) {
+    const showcaseHomes = likedHomes.length > 0 ? likedHomes : homes.slice(0, 4);
     return (
-      <section className="max-w-3xl mx-auto px-6 py-16 text-center">
-        <p className="text-sm font-semibold text-[#196F65] mb-2">
-          Deck Complete · {likedCount} of {ratings.length} homes liked
-        </p>
-        <h1 className="font-display text-3xl md:text-4xl font-bold text-[#3A2B6D]">
-          Your custom homebuyer profile is ready.
-        </h1>
-        <p className="mt-3 text-base text-[#3E3757] max-w-xl mx-auto">
-          We have turned your survey answers, priority rankings, and liked homes into a personalized homebuyer profile plus custom Zillow and Redfin search links.
-        </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-4">
-          <button
-            type="button"
-            onClick={onFinishToSearchKit}
-            className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-[#CE4C6D] text-white text-base font-bold hover:bg-[#B03656] transition-colors whitespace-nowrap"
-          >
-            See My Profile &amp; Search Kit
-            <ArrowRight className="w-4 h-4" />
-          </button>
-          {ratings.length > 0 && (
+      <section className="max-w-5xl mx-auto px-6 py-12 md:py-16">
+        <div className="max-w-3xl mx-auto text-center">
+          <p className="text-sm font-semibold text-[#196F65] mb-2">
+            Deck Complete · {likedCount} of {ratings.length} homes liked
+          </p>
+          <h1 className="font-display text-3xl md:text-4xl font-bold text-[#3A2B6D]">
+            Your custom homebuyer profile is ready.
+          </h1>
+          <p className="mt-3 text-base text-[#3E3757] max-w-xl mx-auto">
+            We have turned your survey answers, priority rankings, and liked homes into a personalized homebuyer profile plus custom Zillow and Redfin search links.
+          </p>
+          <div className="mt-8 flex flex-wrap justify-center gap-4">
             <button
               type="button"
-              onClick={onUndoLastRating}
-              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl border border-[#3A2B6D]/35 bg-[#FFFFFF] text-base font-semibold text-[#3A2B6D] hover:border-[#3A2B6D] transition-colors whitespace-nowrap"
+              onClick={onFinishToSearchKit}
+              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-[#CE4C6D] text-white text-base font-bold hover:bg-[#B03656] transition-colors whitespace-nowrap"
             >
-              <RotateCcw className="w-4 h-4" />
-              Review Previous Home
+              See My Profile &amp; Search Kit
+              <ArrowRight className="w-4 h-4" />
             </button>
-          )}
+            {ratings.length > 0 && (
+              <button
+                type="button"
+                onClick={onUndoLastRating}
+                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl border border-[#3A2B6D]/35 bg-[#FFFFFF] text-base font-semibold text-[#3A2B6D] hover:border-[#3A2B6D] transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Review Previous Home
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* DMV Market Examples / Liked Homes Recap at End of Explore Options */}
+        <div className="mt-14 pt-10 border-t border-[#CFC9DB]">
+          <h2 className="font-display text-2xl md:text-3xl font-bold text-[#3A2B6D]">
+            {likedHomes.length > 0 ? 'Homes you liked' : 'DMV market examples in your range'}
+          </h2>
+          <p className="text-base text-[#3E3757] mt-1">
+            Compare monthly costs, HOA fees, and neighborhood trade-offs across your DMV matches before starting your search.
+          </p>
+
+          <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-10">
+            {showcaseHomes.slice(0, 4).map((home) => {
+              const pay = calculateMonthlyPayment(home, answers, 'my_savings');
+              return (
+                <article key={home.listing_id} className="flex flex-col justify-between">
+                  <div>
+                    <ArchitecturalPlate
+                      plateId={home.plateId}
+                      title={home.property_details.architectural_style}
+                      subtitle={home.figureCaption}
+                    />
+                    <div className="mt-4 flex items-baseline justify-between gap-3">
+                      <h3 className="font-display text-xl font-bold text-[#3A2B6D]">
+                        {home.address.neighborhood}, {home.address.state}
+                      </h3>
+                      <span className="font-mono text-lg font-bold text-[#1B1633] tabular-nums">
+                        {formatCurrency(home.list_price)}
+                      </span>
+                    </div>
+                    <p className="text-sm font-medium text-[#3E3757] mt-1 tabular-nums">
+                      {home.property_details.architectural_style} · {home.property_details.bedrooms} Bd ·{' '}
+                      {home.property_details.living_area_sqft.toLocaleString()} sq ft · Est.{' '}
+                      <strong className="font-mono text-[#196F65]">
+                        {formatCurrency(pay.totalMonthly)}/mo
+                      </strong>
+                    </p>
+                  </div>
+                  <p className="mt-3 pt-3 border-t border-[#E0DAE8] text-sm text-[#3E3757]">
+                    {home.financials_and_hoa.first_time_buyer_notes}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
         </div>
       </section>
     );
@@ -313,50 +366,74 @@ export const ExploreDeck: React.FC<ExploreDeckProps> = ({
               </div>
             </div>
 
-            {/* Tabular Breakdown */}
-            <dl className="mt-5 pt-4 border-t border-[#E0DAE8] space-y-2.5 text-sm">
-              <div className="flex justify-between gap-4">
-                <dt className="text-[#3E3757] font-medium">Loan payment (principal &amp; interest)</dt>
-                <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
-                  {formatCurrency(payment.principalAndInterest)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-[#3E3757] font-medium">
-                  {payment.taxBundledInFee ? 'Property tax (included in co-op fee)' : 'Estimated property tax'}
-                </dt>
-                <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
-                  {payment.taxBundledInFee ? '$0' : formatCurrency(payment.propertyTax)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-[#3E3757] font-medium">Homeowners insurance</dt>
-                <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
-                  {formatCurrency(payment.homeInsurance)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-[#3E3757] font-medium">
-                  {currentHome.financials_and_hoa.fee_type || 'HOA / Condo fee'}
-                </dt>
-                <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
-                  {formatCurrency(payment.hoaOrCoopFee)}
-                </dd>
-              </div>
-              {payment.mortgageInsurance > 0 && (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-[#3E3757] font-medium">Mortgage insurance (PMI / MIP)</dt>
-                  <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
-                    {formatCurrency(payment.mortgageInsurance)}
-                  </dd>
+            {/* Collapsible Payment Breakdown Dropdown */}
+            <div className="mt-5 pt-4 border-t border-[#E0DAE8]">
+              <button
+                type="button"
+                onClick={() => setShowBreakdown((prev) => !prev)}
+                aria-expanded={showBreakdown}
+                className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#FBF8F4] border border-[#CFC9DB] hover:border-[#3A2B6D] transition-colors text-left"
+              >
+                <span className="text-sm font-bold text-[#3A2B6D]">
+                  {showBreakdown ? 'Hide payment breakdown' : 'View payment breakdown'}
+                </span>
+                {showBreakdown ? (
+                  <ChevronUp className="w-4 h-4 text-[#B03656] shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-[#B03656] shrink-0" />
+                )}
+              </button>
+
+              {showBreakdown && (
+                <div className="mt-4">
+                  <dl className="space-y-2.5 text-sm">
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[#3E3757] font-medium">Loan payment (principal &amp; interest)</dt>
+                      <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
+                        {formatCurrency(payment.principalAndInterest)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[#3E3757] font-medium">
+                        {payment.taxBundledInFee
+                          ? 'Property tax (included in co-op fee)'
+                          : 'Estimated property tax'}
+                      </dt>
+                      <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
+                        {payment.taxBundledInFee ? '$0' : formatCurrency(payment.propertyTax)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[#3E3757] font-medium">Homeowners insurance</dt>
+                      <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
+                        {formatCurrency(payment.homeInsurance)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[#3E3757] font-medium">
+                        {currentHome.financials_and_hoa.fee_type || 'HOA / Condo fee'}
+                      </dt>
+                      <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
+                        {formatCurrency(payment.hoaOrCoopFee)}
+                      </dd>
+                    </div>
+                    {payment.mortgageInsurance > 0 && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-[#3E3757] font-medium">Mortgage insurance (PMI / MIP)</dt>
+                        <dd className="font-mono font-semibold text-[#1B1633] tabular-nums">
+                          {formatCurrency(payment.mortgageInsurance)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  <p className="mt-4 pt-4 border-t border-[#E0DAE8] text-sm text-[#3E3757]">
+                    <strong className="text-[#3A2B6D]">Local buyer note:</strong>{' '}
+                    {currentHome.financials_and_hoa.first_time_buyer_notes}
+                  </p>
                 </div>
               )}
-            </dl>
-
-            <p className="mt-4 pt-4 border-t border-[#E0DAE8] text-sm text-[#3E3757]">
-              <strong className="text-[#3A2B6D]">Local buyer note:</strong>{' '}
-              {currentHome.financials_and_hoa.first_time_buyer_notes}
-            </p>
+            </div>
           </div>
 
           {/* Open Editorial Section: What We're Learning */}

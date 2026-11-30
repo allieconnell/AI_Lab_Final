@@ -5,6 +5,8 @@ export type DMVAreaId =
   | 'arlington_alexandria_va'
   | 'fairfax_reston_va';
 
+export type LocationRequirement = 'open_dmv' | 'must_live';
+
 export type IncomeBand =
   | 'under_95k'
   | '95k_135k'
@@ -67,6 +69,7 @@ export type PlateStyleId =
   | 'del_ray_townhome';
 
 export interface SurveyAnswers {
+  locationRequirement: LocationRequirement | null;
   areas: DMVAreaId[];
   isFirstTimeBuyer: boolean | null;
   monthlyBudget: number;
@@ -218,4 +221,54 @@ export interface HomebuyingReadinessAssessment {
   nextSteps: string[];
 }
 
-export type AppView = 'welcome' | 'survey' | 'explore' | 'search-kit' | 'guides';
+export interface FinancialSummaryData {
+  totalCostFeasible: string;
+  targetPriceLabel: string;
+  downPaymentNote: string;
+  expectedMonthlyRange: string;
+  monthlyRangeNote: string;
+  otherFeesAndTaxes: Array<{
+    label: string;
+    detail: string;
+  }>;
+}
+
+export interface HomeCharacteristicsData {
+  generalDescription: string;
+  keyFeaturesDesired: string[];
+  thingsToWatchOutFor: string[];
+}
+
+export interface NeighborhoodMatchProfile {
+  id: string;
+  name: string;
+  cityState: string;
+  areaId: DMVAreaId;
+  typicalPriceMin: number;
+  typicalPriceMax: number;
+  priceRangeLabel: string;
+  matchScore: number;
+  financeFitLabel: 'Fits Your Budget' | 'Great Value' | 'Condo / Townhome Fit' | 'Upper Budget Stretch';
+  whyItMatches: string;
+  schoolRatings: string;
+  closeToHospital: string;
+  numberOfPlaygrounds: string;
+  metroAccess: string;
+  safetyRatings: string;
+}
+
+export interface StructuredHomebuyerSummary {
+  financialSummary: FinancialSummaryData;
+  homeCharacteristics: HomeCharacteristicsData;
+  topNeighborhoods: NeighborhoodMatchProfile[];
+  moreNeighborhoods: NeighborhoodMatchProfile[];
+}
+
+export type AppView =
+  | 'welcome'
+  | 'survey'
+  | 'explore'
+  | 'search-kit'
+  | 'assistance-finance'
+  | 'neighborhood-quiz'
+  | 'guides';

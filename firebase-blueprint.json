@@ -1,0 +1,204 @@
+{
+  "entities": {
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Private homebuying progress, survey answers, and rated DMV homes saved per authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner; matches the document ID and request.auth.uid.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the authenticated user (PII, strictly owner-only).",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
+        "view": {
+          "type": "string",
+          "description": "Most recently visited stage of the homebuying adventure.",
+          "enum": [
+            "welcome",
+            "survey",
+            "explore",
+            "search-kit",
+            "assistance-finance",
+            "neighborhood-quiz",
+            "guides"
+          ],
+          "maxLength": 32
+        },
+        "surveyStep": {
+          "type": "integer",
+          "description": "Current step in the 10-question DMV survey (1 to 10)."
+        },
+        "hasCompletedSurvey": {
+          "type": "boolean",
+          "description": "Whether the user completed the initial DMV survey."
+        },
+        "hasVisitedSearchKit": {
+          "type": "boolean",
+          "description": "Whether the user has opened the Start Searching stage."
+        },
+        "hasVisitedAssistance": {
+          "type": "boolean",
+          "description": "Whether the user has opened Investigate Assistance & Finance Options."
+        },
+        "hasVisitedQuiz": {
+          "type": "boolean",
+          "description": "Whether the user has opened the DMV Neighborhood Quiz."
+        },
+        "hasVisitedGuides": {
+          "type": "boolean",
+          "description": "Whether the user has opened Guides & Tips."
+        },
+        "locationRequirement": {
+          "type": "string",
+          "description": "Whether the buyer must live in a chosen state/area or is open across the DMV.",
+          "enum": ["unset", "open_dmv", "must_live"],
+          "maxLength": 16
+        },
+        "areas": {
+          "type": "array",
+          "description": "Selected DMV target jurisdictions (max 5)."
+        },
+        "isFirstTimeBuyer": {
+          "type": "string",
+          "description": "First-time buyer indicator.",
+          "enum": ["yes", "no", "unset"],
+          "maxLength": 10
+        },
+        "monthlyBudget": {
+          "type": "number",
+          "description": "Target monthly housing payment in USD (1000 to 15000)."
+        },
+        "incomeBand": {
+          "type": "string",
+          "description": "Selected household income band.",
+          "enum": [
+            "unset",
+            "under_95k",
+            "95k_135k",
+            "135k_185k",
+            "185k_250k",
+            "over_250k"
+          ],
+          "maxLength": 24
+        },
+        "savingsBand": {
+          "type": "string",
+          "description": "Selected down payment and closing savings band.",
+          "enum": [
+            "unset",
+            "under_15k",
+            "15k_35k",
+            "35k_70k",
+            "70k_120k",
+            "over_120k"
+          ],
+          "maxLength": 24
+        },
+        "creditBand": {
+          "type": "string",
+          "description": "Selected credit score band.",
+          "enum": ["unset", "580_639", "640_679", "680_739", "740_plus"],
+          "maxLength": 24
+        },
+        "minBedrooms": {
+          "type": "integer",
+          "description": "Minimum bedroom preference (0 for unset, or 1 to 6)."
+        },
+        "commuteStyle": {
+          "type": "string",
+          "description": "Preferred DMV commute and parking style.",
+          "enum": [
+            "unset",
+            "metro_walkable",
+            "hybrid_metro_parking",
+            "suburban_driveway"
+          ],
+          "maxLength": 32
+        },
+        "structurePreference": {
+          "type": "string",
+          "description": "Preferred home structure category.",
+          "enum": [
+            "unset",
+            "condo_coop",
+            "townhouse_rowhouse",
+            "detached_single",
+            "open_exploring"
+          ],
+          "maxLength": 32
+        },
+        "priorities": {
+          "type": "array",
+          "description": "Selected homebuying priority tags (max 6)."
+        },
+        "priorityRanking": {
+          "type": "array",
+          "description": "Ordered priority ranking from most to least important (max 6)."
+        },
+        "likedIds": {
+          "type": "array",
+          "description": "Ordered listing IDs liked in Explore Options (max 30)."
+        },
+        "passedIds": {
+          "type": "array",
+          "description": "Ordered listing IDs passed in Explore Options (max 30)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set at initial creation (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every save."
+        }
+      },
+      "required": [
+        "ownerId",
+        "email",
+        "view",
+        "surveyStep",
+        "hasCompletedSurvey",
+        "hasVisitedSearchKit",
+        "hasVisitedAssistance",
+        "hasVisitedQuiz",
+        "hasVisitedGuides",
+        "locationRequirement",
+        "areas",
+        "isFirstTimeBuyer",
+        "monthlyBudget",
+        "incomeBand",
+        "savingsBand",
+        "creditBand",
+        "minBedrooms",
+        "commuteStyle",
+        "structurePreference",
+        "priorities",
+        "priorityRanking",
+        "likedIds",
+        "passedIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/userProgress/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProgress"
+      },
+      "description": "Private per-user homebuying progress keyed by Firebase Auth UID. Strictly owner-only read/write; listing forbidden."
+    }
+  }
+}

@@ -1,0 +1,282 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened global helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidStringList(arr, maxLen, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= maxItemLen));
+    }
+
+    // Pillar 2: Validation Blueprint for UserProgress (synced verbatim with firebase-blueprint.json)
+    function isValidUserProgress(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'email',
+          'view',
+          'surveyStep',
+          'hasCompletedSurvey',
+          'hasVisitedSearchKit',
+          'hasVisitedAssistance',
+          'hasVisitedQuiz',
+          'hasVisitedGuides',
+          'locationRequirement',
+          'areas',
+          'isFirstTimeBuyer',
+          'monthlyBudget',
+          'incomeBand',
+          'savingsBand',
+          'creditBand',
+          'minBedrooms',
+          'commuteStyle',
+          'structurePreference',
+          'priorities',
+          'priorityRanking',
+          'likedIds',
+          'passedIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'email',
+          'view',
+          'surveyStep',
+          'hasCompletedSurvey',
+          'hasVisitedSearchKit',
+          'hasVisitedAssistance',
+          'hasVisitedQuiz',
+          'hasVisitedGuides',
+          'locationRequirement',
+          'areas',
+          'isFirstTimeBuyer',
+          'monthlyBudget',
+          'incomeBand',
+          'savingsBand',
+          'creditBand',
+          'minBedrooms',
+          'commuteStyle',
+          'structurePreference',
+          'priorities',
+          'priorityRanking',
+          'likedIds',
+          'passedIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        // Identity Integrity & regex guard
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        // Email PII format, length, and auth token match guard
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.email == request.auth.token.email
+        // View enum & size check
+        && data.view is string
+        && data.view.size() <= 32
+        && data.view in [
+          'welcome',
+          'survey',
+          'explore',
+          'search-kit',
+          'assistance-finance',
+          'neighborhood-quiz',
+          'guides'
+        ]
+        // Survey step & boolean journey flags
+        && data.surveyStep is int
+        && data.surveyStep >= 1
+        && data.surveyStep <= 10
+        && data.hasCompletedSurvey is bool
+        && data.hasVisitedSearchKit is bool
+        && data.hasVisitedAssistance is bool
+        && data.hasVisitedQuiz is bool
+        && data.hasVisitedGuides is bool
+        // Location requirement enum
+        && data.locationRequirement is string
+        && data.locationRequirement.size() <= 16
+        && data.locationRequirement in ['unset', 'open_dmv', 'must_live']
+        // Bounded DMV areas list
+        && data.areas is list
+        && data.areas.size() <= 5
+        && data.areas.hasOnly([
+          'dc',
+          'montgomery_md',
+          'pg_md',
+          'arlington_alexandria_va',
+          'fairfax_reston_va'
+        ])
+        // First-time buyer enum
+        && data.isFirstTimeBuyer is string
+        && data.isFirstTimeBuyer.size() <= 10
+        && data.isFirstTimeBuyer in ['yes', 'no', 'unset']
+        // Budget numeric guard
+        && data.monthlyBudget is number
+        && data.monthlyBudget >= 1000
+        && data.monthlyBudget <= 15000
+        // Financial & preference bands
+        && data.incomeBand is string
+        && data.incomeBand.size() <= 24
+        && data.incomeBand in [
+          'unset',
+          'under_95k',
+          '95k_135k',
+          '135k_185k',
+          '185k_250k',
+          'over_250k'
+        ]
+        && data.savingsBand is string
+        && data.savingsBand.size() <= 24
+        && data.savingsBand in [
+          'unset',
+          'under_15k',
+          '15k_35k',
+          '35k_70k',
+          '70k_120k',
+          'over_120k'
+        ]
+        && data.creditBand is string
+        && data.creditBand.size() <= 24
+        && data.creditBand in ['unset', '580_639', '640_679', '680_739', '740_plus']
+        && data.minBedrooms is int
+        && data.minBedrooms >= 0
+        && data.minBedrooms <= 6
+        && data.commuteStyle is string
+        && data.commuteStyle.size() <= 32
+        && data.commuteStyle in [
+          'unset',
+          'metro_walkable',
+          'hybrid_metro_parking',
+          'suburban_driveway'
+        ]
+        && data.structurePreference is string
+        && data.structurePreference.size() <= 32
+        && data.structurePreference in [
+          'unset',
+          'condo_coop',
+          'townhouse_rowhouse',
+          'detached_single',
+          'open_exploring'
+        ]
+        // Bounded priority arrays with static allowlists
+        && data.priorities is list
+        && data.priorities.size() <= 6
+        && data.priorities.hasOnly([
+          'historic_brick',
+          'private_yard',
+          'basement_income',
+          'modern_movein',
+          'low_no_hoa',
+          'garage_parking'
+        ])
+        && data.priorityRanking is list
+        && data.priorityRanking.size() <= 6
+        && data.priorityRanking.hasOnly([
+          'walkable_metro',
+          'historic_brick',
+          'private_yard',
+          'modern_movein',
+          'low_no_hoa',
+          'basement_garage'
+        ])
+        // Bounded liked/passed listing ID arrays (Pillar 5 Total Array Guarding)
+        && isValidStringList(data.likedIds, 30, 64)
+        && isValidStringList(data.passedIds, 30, 64)
+        // Timestamp type checks
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Action helper for saving/updating progress while preserving immortal fields
+    function isSaveProgressAction() {
+      return incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email',
+          'view',
+          'surveyStep',
+          'hasCompletedSurvey',
+          'hasVisitedSearchKit',
+          'hasVisitedAssistance',
+          'hasVisitedQuiz',
+          'hasVisitedGuides',
+          'locationRequirement',
+          'areas',
+          'isFirstTimeBuyer',
+          'monthlyBudget',
+          'incomeBand',
+          'savingsBand',
+          'creditBand',
+          'minBedrooms',
+          'commuteStyle',
+          'structurePreference',
+          'priorities',
+          'priorityRanking',
+          'likedIds',
+          'passedIds',
+          'updatedAt'
+        ]);
+    }
+
+    // Strictly private per-user homebuying progress (PII isolated to owner only)
+    match /userProgress/{userId} {
+      allow get: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId);
+
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProgress(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProgress(incoming(), userId)
+        && isSaveProgressAction();
+
+      allow delete: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId);
+    }
+  }
+}

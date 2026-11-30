@@ -108,9 +108,20 @@ export const SurveyFlow: React.FC<SurveyFlowProps> = ({
     onUpdateAnswers({ areas: nextAreas });
   };
 
+  const toggleStateAreas = (state: 'DC' | 'MD' | 'VA') => {
+    const stateAreaIds = DMV_AREA_OPTIONS.filter((a) => a.state === state).map((a) => a.id);
+    const allSelected = stateAreaIds.every((id) => answers.areas.includes(id));
+    const nextAreas = allSelected
+      ? answers.areas.filter((id) => !stateAreaIds.includes(id))
+      : Array.from(new Set([...answers.areas, ...stateAreaIds]));
+    onUpdateAnswers({ areas: nextAreas });
+  };
+
   const isStepComplete = (): boolean => {
     switch (step) {
       case 1:
+        if (answers.locationRequirement === 'open_dmv') return true;
+        if (answers.locationRequirement === 'must_live') return answers.areas.length > 0;
         return answers.areas.length > 0;
       case 2:
         return answers.isFirstTimeBuyer !== null;
@@ -174,43 +185,119 @@ export const SurveyFlow: React.FC<SurveyFlowProps> = ({
         {step === 1 && (
           <div>
             <h2 className="font-display text-2xl md:text-3xl font-bold text-[#3A2B6D]">
-              1. Which DMV areas are you considering?
+              1. Do you need to live in a specific state or area?
             </h2>
             <p className="mt-2 text-base text-[#3E3757]">
-              Select one or more areas. We use this to match local property taxes, assistance programs, and neighborhood options.
+              We will keep all DMV options open so you can compare freely, while prioritizing your chosen state or area throughout your home search and neighborhood matches.
             </p>
 
-            <div className="mt-6 grid grid-cols-1 gap-3">
-              {DMV_AREA_OPTIONS.map((area) => {
-                const selected = answers.areas.includes(area.id);
+            {/* Must-live vs Open selector */}
+            <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {[
+                {
+                  val: 'must_live' as const,
+                  title: 'Yes, I must live in a specific state or area',
+                  desc: 'We will strongly prioritize homes, neighborhoods, and search filters in your chosen spots first.',
+                },
+                {
+                  val: 'open_dmv' as const,
+                  title: 'No, I am open across DC, MD & VA',
+                  desc: 'Keep every DMV area open—you can still pick favorite areas below to rank higher.',
+                },
+              ].map((opt) => {
+                const selected = answers.locationRequirement === opt.val;
                 return (
                   <button
-                    key={area.id}
+                    key={opt.val}
                     type="button"
-                    onClick={() => toggleArea(area.id)}
+                    onClick={() => onUpdateAnswers({ locationRequirement: opt.val })}
                     aria-pressed={selected}
-                    className={`w-full text-left px-5 py-4 rounded-xl border transition-colors min-h-[64px] flex items-center justify-between gap-4 ${
+                    className={`w-full text-left px-5 py-4 rounded-xl border transition-colors min-h-[82px] ${
                       selected
-                        ? 'border-2 border-[#CE4C6D] bg-[#FFFFFF] text-[#1B1633]'
+                        ? 'border-2 border-[#CE4C6D] bg-[#FFFFFF]'
                         : 'border-[#CFC9DB] bg-[#FFFFFF] hover:border-[#3A2B6D]'
                     }`}
                   >
-                    <div>
-                      <div className="text-base font-bold text-[#1B1633]">{area.label}</div>
-                      <div className="text-sm text-[#3E3757] mt-0.5">{area.examples}</div>
-                    </div>
-                    <span
-                      className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 ${
-                        selected
-                          ? 'bg-[#CE4C6D] border-[#CE4C6D] text-white'
-                          : 'border-[#8D85A3] bg-white'
-                      }`}
-                    >
-                      {selected && <Check className="w-4 h-4" strokeWidth={2.5} />}
-                    </span>
+                    <div className="text-base font-bold text-[#1B1633]">{opt.title}</div>
+                    <div className="text-sm text-[#3E3757] mt-1">{opt.desc}</div>
                   </button>
                 );
               })}
+            </div>
+
+            {/* Quick State Picker */}
+            <div className="mt-7">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
+                <span className="text-sm font-bold text-[#3A2B6D]">
+                  {answers.locationRequirement === 'must_live'
+                    ? 'Select your required state(s) or specific area(s) below:'
+                    : 'Optional: pick any preferred state(s) or area(s) to prioritize:'}
+                </span>
+                <span className="text-sm text-[#3E3757]">All DMV options remain open</span>
+              </div>
+
+              <div className="flex flex-wrap gap-2.5 mb-4">
+                {(
+                  [
+                    { state: 'DC', label: 'Washington, DC' },
+                    { state: 'MD', label: 'Maryland (All MD areas)' },
+                    { state: 'VA', label: 'Virginia (All VA areas)' },
+                  ] as const
+                ).map((st) => {
+                  const stateAreaIds = DMV_AREA_OPTIONS.filter((a) => a.state === st.state).map(
+                    (a) => a.id
+                  );
+                  const allSelected = stateAreaIds.every((id) => answers.areas.includes(id));
+                  return (
+                    <button
+                      key={st.state}
+                      type="button"
+                      onClick={() => toggleStateAreas(st.state)}
+                      aria-pressed={allSelected}
+                      className={`px-4 py-2 rounded-full border text-sm font-bold transition-colors whitespace-nowrap ${
+                        allSelected
+                          ? 'bg-[#3A2B6D] text-white border-[#3A2B6D]'
+                          : 'bg-[#FFFFFF] text-[#3A2B6D] border-[#CFC9DB] hover:border-[#3A2B6D]'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3">
+                {DMV_AREA_OPTIONS.map((area) => {
+                  const selected = answers.areas.includes(area.id);
+                  return (
+                    <button
+                      key={area.id}
+                      type="button"
+                      onClick={() => toggleArea(area.id)}
+                      aria-pressed={selected}
+                      className={`w-full text-left px-5 py-4 rounded-xl border transition-colors min-h-[64px] flex items-center justify-between gap-4 ${
+                        selected
+                          ? 'border-2 border-[#CE4C6D] bg-[#FFFFFF] text-[#1B1633]'
+                          : 'border-[#CFC9DB] bg-[#FFFFFF] hover:border-[#3A2B6D]'
+                      }`}
+                    >
+                      <div>
+                        <div className="text-base font-bold text-[#1B1633]">{area.label}</div>
+                        <div className="text-sm text-[#3E3757] mt-0.5">{area.examples}</div>
+                      </div>
+                      <span
+                        className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 ${
+                          selected
+                            ? 'bg-[#CE4C6D] border-[#CE4C6D] text-white'
+                            : 'border-[#8D85A3] bg-white'
+                        }`}
+                      >
+                        {selected && <Check className="w-4 h-4" strokeWidth={2.5} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}

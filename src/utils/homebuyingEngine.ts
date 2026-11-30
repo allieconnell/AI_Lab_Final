@@ -10,11 +10,13 @@ import {
   HomeRating,
   IncomeBand,
   MonthlyBreakdown,
+  NeighborhoodMatchProfile,
   PreferenceSummary,
   PriorityTag,
   RankItemId,
   ReadinessPillar,
   SavingsBand,
+  StructuredHomebuyerSummary,
   SurveyAnswers,
 } from '../types/homebuying';
 
@@ -357,12 +359,28 @@ export function scoreHomeForBuyer(
   let score = 50;
   const reasons: string[] = [];
 
-  // 1. Area match
-  if (answers.areas.length === 0 || answers.areas.includes(home.areaId)) {
-    score += 24;
-    reasons.push(`In ${home.address.city}, ${home.address.state}`);
+  // 1. Area match (keep all options open, strongly prioritize must-live state/area)
+  const selectedStates = new Set(
+    answers.areas
+      .map((id) => DMV_AREA_OPTIONS.find((a) => a.id === id)?.state)
+      .filter((s): s is 'DC' | 'MD' | 'VA' => Boolean(s))
+  );
+  const isMustLive = answers.locationRequirement === 'must_live' && answers.areas.length > 0;
+
+  if (answers.areas.length === 0) {
+    score += 12;
+  } else if (answers.areas.includes(home.areaId)) {
+    score += isMustLive ? 48 : 26;
+    reasons.push(
+      isMustLive
+        ? `Must-live priority: ${home.address.city}, ${home.address.state}`
+        : `In ${home.address.city}, ${home.address.state}`
+    );
+  } else if (selectedStates.has(home.address.state)) {
+    score += isMustLive ? 14 : 8;
+    reasons.push(`Same state (${home.address.state}) option`);
   } else {
-    score -= 10;
+    score -= isMustLive ? 18 : 8;
   }
 
   // 2. True monthly affordability match
@@ -1031,3 +1049,475 @@ export function buildPortalSearchLinks(params: {
     filterChecklistText,
   };
 }
+
+interface RawNeighborhoodProfile {
+  id: string;
+  name: string;
+  cityState: string;
+  areaId: DMVAreaId;
+  typicalPriceMin: number;
+  typicalPriceMax: number;
+  structureFits: Array<'condo_coop' | 'townhouse_rowhouse' | 'detached_single'>;
+  vibeTags: RankItemId[];
+  schoolRatings: string;
+  closeToHospital: string;
+  numberOfPlaygrounds: string;
+  metroAccess: string;
+  safetyRatings: string;
+  shortHook: string;
+}
+
+const DMV_NEIGHBORHOOD_PROFILES: RawNeighborhoodProfile[] = [
+  {
+    id: 'ballston_clarendon',
+    name: 'Ballston & Clarendon',
+    cityState: 'Arlington, VA',
+    areaId: 'arlington_alexandria_va',
+    typicalPriceMin: 390000,
+    typicalPriceMax: 660000,
+    structureFits: ['condo_coop', 'townhouse_rowhouse'],
+    vibeTags: ['walkable_metro', 'modern_movein'],
+    schoolRatings: '9/10 — Arlington Public Schools (APS)',
+    closeToHospital: '1.3 mi to VHC Health (Virginia Hospital Center)',
+    numberOfPlaygrounds: '10 urban parks & playgrounds (Quincy Park, Lubber Run)',
+    metroAccess: 'Ballston–MU & Clarendon (Orange/Silver) · 0.3 mi avg walk',
+    safetyRatings: 'A — Consistently among safest walkable urban corridors in NoVA',
+    shortHook: 'Steps to Metro, cafes, and modern condos with top-rated Arlington schools.',
+  },
+  {
+    id: 'silver_spring',
+    name: 'Silver Spring & Woodside',
+    cityState: 'Montgomery County, MD',
+    areaId: 'montgomery_md',
+    typicalPriceMin: 430000,
+    typicalPriceMax: 680000,
+    structureFits: ['detached_single', 'townhouse_rowhouse', 'condo_coop'],
+    vibeTags: ['private_yard', 'low_no_hoa', 'walkable_metro', 'basement_garage'],
+    schoolRatings: '8/10 — Montgomery County Public Schools (MCPS)',
+    closeToHospital: '1.6 mi to Holy Cross Hospital',
+    numberOfPlaygrounds: '12 neighborhood & Sligo Creek playgrounds',
+    metroAccess: 'Silver Spring & Forest Glen (Red Line) · 0.7 mi avg',
+    safetyRatings: 'B+ — Established, tree-lined residential neighborhoods',
+    shortHook: 'Versatile mix of brick ramblers, yards, and Red Line access without DC prices.',
+  },
+  {
+    id: 'del_ray',
+    name: 'Del Ray & Rosemont',
+    cityState: 'Alexandria, VA',
+    areaId: 'arlington_alexandria_va',
+    typicalPriceMin: 550000,
+    typicalPriceMax: 820000,
+    structureFits: ['townhouse_rowhouse', 'detached_single'],
+    vibeTags: ['historic_brick', 'private_yard', 'low_no_hoa', 'walkable_metro'],
+    schoolRatings: '8/10 — Alexandria City Public Schools (George Mason & Mt. Vernon)',
+    closeToHospital: '2.6 mi to Inova Alexandria Hospital',
+    numberOfPlaygrounds: '11 neighborhood playgrounds (Four Mile Run & Simpson Park)',
+    metroAccess: 'Potomac Yard & Braddock Rd (Blue/Yellow) · 0.6 mi avg walk',
+    safetyRatings: 'A- — Welcoming, village-style walkable residential blocks',
+    shortHook: 'Front-porch townhomes, zero-HOA pockets, and lively Mount Vernon Ave shops.',
+  },
+  {
+    id: 'reston_lake_anne',
+    name: 'Reston & Lake Anne',
+    cityState: 'Fairfax County, VA',
+    areaId: 'fairfax_reston_va',
+    typicalPriceMin: 325000,
+    typicalPriceMax: 630000,
+    structureFits: ['condo_coop', 'townhouse_rowhouse', 'detached_single'],
+    vibeTags: ['private_yard', 'modern_movein', 'basement_garage'],
+    schoolRatings: '8.5/10 — Fairfax County Public Schools (FCPS)',
+    closeToHospital: '1.5 mi to Reston Hospital Center',
+    numberOfPlaygrounds: '16+ Reston Association playgrounds, pools & 55 mi of trails',
+    metroAccess: 'Wiehle–Reston East & Reston Town Center (Silver Line) · 5–8 min',
+    safetyRatings: 'A — Quiet wooded clusters and well-maintained pedestrian paths',
+    shortHook: 'Wooded trails, abundant playgrounds, and budget-friendly Silver Line entry points.',
+  },
+  {
+    id: 'hyattsville_arts',
+    name: 'Hyattsville Arts District',
+    cityState: "Prince George's County, MD",
+    areaId: 'pg_md',
+    typicalPriceMin: 375000,
+    typicalPriceMax: 555000,
+    structureFits: ['townhouse_rowhouse', 'detached_single'],
+    vibeTags: ['historic_brick', 'low_no_hoa', 'basement_garage', 'modern_movein'],
+    schoolRatings: '6/10 — PGCPS (Hyattsville ES & specialty arts programs)',
+    closeToHospital: '2.8 mi to Adventist HealthCare White Oak / UM Capital Region',
+    numberOfPlaygrounds: '8 community playgrounds (Magruder Park & Anacostia trails)',
+    metroAccess: 'Hyattsville Crossing (Green Line) · 0.8 mi avg',
+    safetyRatings: 'B — Active residential pockets along a growing Route 1 arts corridor',
+    shortHook: 'Strong square-footage value, garage townhomes, and local breweries & cafes.',
+  },
+  {
+    id: 'petworth',
+    name: 'Petworth',
+    cityState: 'Washington, DC',
+    areaId: 'dc',
+    typicalPriceMin: 530000,
+    typicalPriceMax: 790000,
+    structureFits: ['townhouse_rowhouse', 'condo_coop'],
+    vibeTags: ['historic_brick', 'walkable_metro', 'low_no_hoa', 'basement_garage'],
+    schoolRatings: '6.5/10 — DCPS (strong neighborhood elementaries & charter options)',
+    closeToHospital: '1.2 mi to MedStar Washington Hospital Center & Children’s National',
+    numberOfPlaygrounds: '7 neighborhood playgrounds & splash parks (Upshur & Grant Circle)',
+    metroAccess: 'Georgia Ave–Petworth (Green/Yellow) · 0.4 mi avg walk',
+    safetyRatings: 'B- — Lively urban avenues paired with neighborly porch-front side streets',
+    shortHook: 'Iconic Wardman brick rowhouses, front porches, and English basement potential.',
+  },
+  {
+    id: 'takoma_park',
+    name: 'Takoma Park',
+    cityState: 'Montgomery County, MD',
+    areaId: 'montgomery_md',
+    typicalPriceMin: 560000,
+    typicalPriceMax: 785000,
+    structureFits: ['detached_single'],
+    vibeTags: ['historic_brick', 'private_yard', 'low_no_hoa', 'walkable_metro'],
+    schoolRatings: '8/10 — MCPS (Takoma Park & Piney Branch ES)',
+    closeToHospital: '2.1 mi to Holy Cross Hospital',
+    numberOfPlaygrounds: '9 shaded neighborhood playgrounds & Sligo Creek Park',
+    metroAccess: 'Takoma (Red Line) · 0.6 mi avg walk',
+    safetyRatings: 'A- — Tight-knit, quiet tree-canopy residential streets',
+    shortHook: 'Craftsman bungalows, leafy yards, zero HOA, and a stroll to the Red Line.',
+  },
+  {
+    id: 'bowie',
+    name: 'Bowie',
+    cityState: "Prince George's County, MD",
+    areaId: 'pg_md',
+    typicalPriceMin: 365000,
+    typicalPriceMax: 540000,
+    structureFits: ['detached_single', 'townhouse_rowhouse'],
+    vibeTags: ['private_yard', 'low_no_hoa', 'basement_garage'],
+    schoolRatings: '7/10 — PGCPS (Tulip Grove & Bowie High cluster)',
+    closeToHospital: '3.4 mi to Luminis Health Doctors Community Medical Center',
+    numberOfPlaygrounds: '14+ suburban parks & playgrounds (Allen Pond Park)',
+    metroAccess: 'New Carrollton (Orange Line / MARC) · 12–15 min drive',
+    safetyRatings: 'A- — Peaceful, family-oriented suburban subdivisions',
+    shortHook: 'Detached yards, driveways, and zero-HOA homes that stretch your budget furthest.',
+  },
+  {
+    id: 'dupont_logan',
+    name: 'Dupont & Logan Circle',
+    cityState: 'Washington, DC',
+    areaId: 'dc',
+    typicalPriceMin: 340000,
+    typicalPriceMax: 625000,
+    structureFits: ['condo_coop'],
+    vibeTags: ['walkable_metro', 'historic_brick'],
+    schoolRatings: '7/10 — DCPS (Ross Elementary & downtown cluster)',
+    closeToHospital: '0.9 mi to George Washington University Hospital',
+    numberOfPlaygrounds: '5 pocket parks & neighborhood playgrounds',
+    metroAccess: 'Dupont Circle (Red Line) · 0.2 mi avg walk',
+    safetyRatings: 'B+ — High foot traffic, well-lit avenues, and active urban blocks',
+    shortHook: 'Pre-war brick condos & co-ops right on the Red Line with unbeatable walkability.',
+  },
+  {
+    id: 'navy_yard',
+    name: 'Navy Yard / Capitol Riverfront',
+    cityState: 'Washington, DC',
+    areaId: 'dc',
+    typicalPriceMin: 415000,
+    typicalPriceMax: 650000,
+    structureFits: ['condo_coop'],
+    vibeTags: ['walkable_metro', 'modern_movein', 'basement_garage'],
+    schoolRatings: '6/10 — DCPS (Van Ness Elementary & Capitol Hill options)',
+    closeToHospital: '2.4 mi to MedStar Washington Hospital Center',
+    numberOfPlaygrounds: '6 waterfront parks & playgrounds (Yards Park, Canal Park)',
+    metroAccess: 'Navy Yard–Ballpark (Green Line) · 0.3 mi avg walk',
+    safetyRatings: 'B — Bustling riverfront core with active neighborhood patrols',
+    shortHook: 'Turnkey modern lofts, garage parking, river trails, and instant Green Line access.',
+  },
+];
+
+export function buildStructuredHomebuyerSummary(
+  answers: SurveyAnswers,
+  ratings: HomeRating[],
+  allHomes: HomeCandidate[]
+): StructuredHomebuyerSummary {
+  const estimatedRange = estimatePriceRangeFromSurvey(answers);
+  const savingsMid = getSavingsMidpoint(answers.savingsBand);
+  const pref = buildPreferenceSummary(answers, ratings, allHomes);
+  const buyerProfile = buildBuyerPersonaProfile(answers, ratings, allHomes);
+
+  const likedHomes = ratings
+    .filter((r) => r.decision === 'like')
+    .map((r) => allHomes.find((h) => h.listing_id === r.listingId))
+    .filter((h): h is HomeCandidate => Boolean(h));
+
+  // 1. FINANCIAL SUMMARY
+  const assumedRate = getAssumedInterestRate(answers.creditBand, answers.creditBand === '580_639');
+  const usableDown = Math.min(savingsMid * 0.78, estimatedRange.targetPrice * 0.2);
+  const estDownPct = Math.min(
+    20,
+    Math.max(3.5, Math.round((usableDown / Math.max(1, estimatedRange.targetPrice)) * 1000) / 10)
+  );
+  const estDownDollars = Math.round((estimatedRange.targetPrice * estDownPct) / 100);
+
+  const monthlyLow = Math.max(1500, Math.round((answers.monthlyBudget * 0.82) / 50) * 50);
+  const monthlyHigh = Math.round((answers.monthlyBudget * 1.04) / 50) * 50;
+
+  const selectedStates = new Set<'DC' | 'MD' | 'VA'>();
+  answers.areas.forEach((aId) => {
+    const found = DMV_AREA_OPTIONS.find((a) => a.id === aId);
+    if (found) selectedStates.add(found.state);
+  });
+  if (selectedStates.size === 0) {
+    selectedStates.add('DC');
+    selectedStates.add('MD');
+    selectedStates.add('VA');
+  }
+
+  const taxNotes: string[] = [];
+  if (selectedStates.has('DC')) {
+    taxNotes.push('DC (~0.85%/yr, lowered by Homestead Deduction)');
+  }
+  if (selectedStates.has('MD')) {
+    taxNotes.push('MD (~1.04% Montgomery / ~1.35% PG County)');
+  }
+  if (selectedStates.has('VA')) {
+    taxNotes.push('VA (~1.03% Arlington / ~1.12% Fairfax & Alexandria)');
+  }
+
+  const closingLow = Math.round(estimatedRange.minPrice * 0.025);
+  const closingHigh = Math.round(estimatedRange.targetPrice * 0.04);
+
+  const transferTaxBonus =
+    answers.isFirstTimeBuyer !== false
+      ? ' First-time buyers may qualify for MD state transfer tax exemptions or DC reduced recordation tax.'
+      : '';
+
+  const estTaxMonthly = Math.round((estimatedRange.targetPrice * 0.0105) / 12);
+  const estInsMonthly = Math.round(
+    (estimatedRange.targetPrice * (pref.preferredStructureLabel.includes('Condo') ? 0.0014 : 0.0025)) /
+      12
+  );
+  const estPmiMonthly =
+    estDownPct < 20
+      ? Math.round(((estimatedRange.targetPrice - estDownDollars) * 0.0058) / 12)
+      : 0;
+
+  const otherFeesAndTaxes: Array<{ label: string; detail: string }> = [
+    {
+      label: 'Closing Costs & Transfer/Recordation Taxes',
+      detail: `Plan for ~2.5%–4% (${formatCurrency(closingLow)}–${formatCurrency(closingHigh)}) for lender fees, title insurance, appraisal, and local transfer/recordation taxes.${transferTaxBonus}`,
+    },
+    {
+      label: 'Local DMV Property Taxes',
+      detail: `Estimated ~${formatCurrency(estTaxMonthly)}/mo at your target price across ${taxNotes.join('; ')}.`,
+    },
+    {
+      label: 'HOA / Condo / Co-op Dues',
+      detail:
+        pref.maxRecommendedHoa && pref.maxRecommendedHoa <= 150
+          ? `Targeting $0–${formatCurrency(pref.maxRecommendedHoa)}/mo (fee-simple rowhomes & detached houses keep dues minimal).`
+          : `Budget ~$250–${formatCurrency(pref.maxRecommendedHoa || 550)}/mo for condos/co-ops or amenity-rich townhome communities.`,
+    },
+    {
+      label: estDownPct < 20 ? 'Homeowners Insurance & Mortgage Insurance (PMI/MIP)' : 'Homeowners Insurance & Maintenance Reserve',
+      detail:
+        estDownPct < 20
+          ? `~${formatCurrency(estInsMonthly)}/mo homeowners insurance plus ~${formatCurrency(estPmiMonthly)}/mo PMI/MIP while putting under 20% down.`
+          : `~${formatCurrency(estInsMonthly)}/mo homeowners insurance (20%+ down avoids monthly PMI). Keep 1%/yr set aside for upkeep.`,
+    },
+  ];
+
+  // 2. HOME CHARACTERISTICS
+  const ranking: RankItemId[] =
+    answers.priorityRanking && answers.priorityRanking.length > 0
+      ? answers.priorityRanking
+      : DEFAULT_PRIORITY_RANKING;
+
+  const rankedLabels = ranking
+    .slice(0, 4)
+    .map((id) => RANKING_ITEMS.find((item) => item.id === id)?.label)
+    .filter((l): l is string => Boolean(l));
+
+  const keyFeaturesDesired = Array.from(
+    new Set([
+      ...rankedLabels,
+      answers.minBedrooms ? `${answers.minBedrooms}+ bedrooms` : 'Flexible bedroom layout',
+      pref.preferredStructureLabel,
+      ...pref.topTraits.slice(0, 2),
+    ])
+  ).slice(0, 6);
+
+  const watchOuts: string[] = [];
+  if (
+    ranking.slice(0, 3).includes('historic_brick') ||
+    pref.preferredEraLabel.toLowerCase().includes('historic') ||
+    likedHomes.some((h) => h.property_details.year_built < 1978)
+  ) {
+    watchOuts.push(
+      'Older DMV brick & pre-1978 homes: inspect roof age, galvanized/cast-iron plumbing, electrical panel capacity, and peeling paint (especially for FHA loans).'
+    );
+  }
+  if (
+    pref.preferredStructureLabel.includes('Condo') ||
+    answers.structurePreference === 'condo_coop' ||
+    likedHomes.some((h) => h.structureBucket === 'condo_coop')
+  ) {
+    watchOuts.push(
+      'Condo & co-op buildings: review reserve studies, recent HOA fee increases, special assessments, and FHA/lender warrantability before waiving contingencies.'
+    );
+  }
+  if (
+    ranking.slice(0, 3).includes('basement_garage') ||
+    answers.priorities.includes('basement_income')
+  ) {
+    watchOuts.push(
+      'Finished basements: check drainage/waterproofing history, radon levels, and legal egress windows if using the lower level as a bedroom or rental suite.'
+    );
+  }
+  if (ranking.slice(0, 3).includes('low_no_hoa') || answers.priorities.includes('low_no_hoa')) {
+    watchOuts.push(
+      'Low or zero HOA homes: you save on monthly dues, so budget ~1% of home value per year for roof, HVAC, and exterior masonry upkeep.'
+    );
+  }
+  if (answers.creditBand === '580_639' || answers.creditBand === '640_679' || savingsMid <= 35000) {
+    watchOuts.push(
+      'Assistance caps & inspection standards: confirm county income/sales-price ceilings with a participating lender early, and remember FHA appraisals check basic health & safety.'
+    );
+  }
+  if (watchOuts.length < 3) {
+    watchOuts.push(
+      'Total monthly payment drift: rising DMV property assessments and insurance renewals can nudge your escrow payment up each year—leave a monthly cushion.'
+    );
+  }
+  if (watchOuts.length < 4) {
+    watchOuts.push(
+      'Independent home inspection: never skip a licensed inspection (and sewer scope on mature tree-lined streets) even in competitive DMV neighborhoods.'
+    );
+  }
+
+  // 3. NEIGHBORHOOD BREAKDOWN (Score all 10 based on finances + profile match)
+  const likedAreaIds = new Set(likedHomes.map((h) => h.areaId));
+  const likedNeighborhoodNames = likedHomes.map((h) => h.address.neighborhood.toLowerCase());
+
+  const scoredNeighborhoods: NeighborhoodMatchProfile[] = DMV_NEIGHBORHOOD_PROFILES.map((n) => {
+    let score = 56;
+    const midpoint = (n.typicalPriceMin + n.typicalPriceMax) / 2;
+    const budgetTarget = estimatedRange.targetPrice;
+
+    // Primary factor: Financial feasibility
+    let financeFitLabel: NeighborhoodMatchProfile['financeFitLabel'] = 'Fits Your Budget';
+    if (budgetTarget >= n.typicalPriceMin && budgetTarget <= n.typicalPriceMax) {
+      score += 24;
+      financeFitLabel =
+        budgetTarget >= midpoint ? 'Fits Your Budget' : 'Condo / Townhome Fit';
+    } else if (budgetTarget > n.typicalPriceMax) {
+      score += 18;
+      financeFitLabel = 'Great Value';
+    } else if (estimatedRange.maxPrice >= n.typicalPriceMin) {
+      score += 10;
+      financeFitLabel = 'Condo / Townhome Fit';
+    } else {
+      const gapPct = (n.typicalPriceMin - estimatedRange.maxPrice) / Math.max(1, estimatedRange.maxPrice);
+      score -= Math.min(28, Math.round(gapPct * 70));
+      financeFitLabel = 'Upper Budget Stretch';
+    }
+
+    // Selected DMV area & must-live requirement priority (all options stay open)
+    const isMustLive = answers.locationRequirement === 'must_live' && answers.areas.length > 0;
+    const neighborhoodState = DMV_AREA_OPTIONS.find((a) => a.id === n.areaId)?.state;
+    if (answers.areas.length === 0) {
+      score += 8;
+    } else if (answers.areas.includes(n.areaId)) {
+      score += isMustLive ? 34 : 16;
+    } else if (neighborhoodState && selectedStates.has(neighborhoodState)) {
+      score += isMustLive ? 10 : 5;
+    } else {
+      score -= isMustLive ? 14 : 5;
+    }
+
+    // Structure preference match
+    if (
+      answers.structurePreference &&
+      answers.structurePreference !== 'open_exploring' &&
+      n.structureFits.includes(answers.structurePreference)
+    ) {
+      score += 8;
+    }
+
+    // Top 3 ranked priorities overlap
+    ranking.slice(0, 3).forEach((rankId, idx) => {
+      if (n.vibeTags.includes(rankId)) {
+        score += (3 - idx) * 3;
+      }
+    });
+
+    // Commute style match
+    if (answers.commuteStyle === 'metro_walkable' && n.vibeTags.includes('walkable_metro')) {
+      score += 6;
+    } else if (
+      answers.commuteStyle === 'suburban_driveway' &&
+      (n.vibeTags.includes('private_yard') || n.vibeTags.includes('basement_garage'))
+    ) {
+      score += 6;
+    }
+
+    // Echo liked homes
+    if (likedAreaIds.has(n.areaId)) {
+      score += 4;
+    }
+    if (
+      likedNeighborhoodNames.some(
+        (ln) => n.name.toLowerCase().includes(ln) || ln.includes(n.name.split(' ')[0].toLowerCase())
+      )
+    ) {
+      score += 6;
+    }
+
+    const clampedMatch = Math.max(58, Math.min(98, Math.round(score)));
+
+    return {
+      id: n.id,
+      name: n.name,
+      cityState: n.cityState,
+      areaId: n.areaId,
+      typicalPriceMin: n.typicalPriceMin,
+      typicalPriceMax: n.typicalPriceMax,
+      priceRangeLabel: `${formatCurrency(n.typicalPriceMin)} – ${formatCurrency(n.typicalPriceMax)}`,
+      matchScore: clampedMatch,
+      financeFitLabel,
+      whyItMatches: n.shortHook,
+      schoolRatings: n.schoolRatings,
+      closeToHospital: n.closeToHospital,
+      numberOfPlaygrounds: n.numberOfPlaygrounds,
+      metroAccess: n.metroAccess,
+      safetyRatings: n.safetyRatings,
+    };
+  }).sort((a, b) => b.matchScore - a.matchScore);
+
+  const topNeighborhoods = scoredNeighborhoods.slice(0, 3);
+  const moreNeighborhoods = scoredNeighborhoods
+    .slice(3)
+    .sort((a, b) => {
+      // Order "more neighborhoods" by financial proximity to buyer's target price first, then profile match
+      const aMid = (a.typicalPriceMin + a.typicalPriceMax) / 2;
+      const bMid = (b.typicalPriceMin + b.typicalPriceMax) / 2;
+      const aDiff = Math.abs(aMid - estimatedRange.targetPrice);
+      const bDiff = Math.abs(bMid - estimatedRange.targetPrice);
+      if (Math.abs(aDiff - bDiff) > 45000) return aDiff - bDiff;
+      return b.matchScore - a.matchScore;
+    });
+
+  return {
+    financialSummary: {
+      totalCostFeasible: `${formatCurrency(estimatedRange.minPrice)} – ${formatCurrency(estimatedRange.maxPrice)}`,
+      targetPriceLabel: `Sweet spot ~${formatCurrency(estimatedRange.targetPrice)}`,
+      downPaymentNote: `Est. ${estDownPct}% down (~${formatCurrency(estDownDollars)}) based on your savings band, reserving cash for closing costs.`,
+      expectedMonthlyRange: `${formatCurrency(monthlyLow)} – ${formatCurrency(monthlyHigh)} / mo`,
+      monthlyRangeNote: `All-in monthly estimate (principal & interest at ~${assumedRate.toFixed(2)}%, taxes, insurance, and typical HOA/PMI) anchored to your ${formatCurrency(answers.monthlyBudget)}/mo comfort goal.`,
+      otherFeesAndTaxes,
+    },
+    homeCharacteristics: {
+      generalDescription: `${buyerProfile.story} ${buyerProfile.dreamHomeSnapshot}`,
+      keyFeaturesDesired,
+      thingsToWatchOutFor: watchOuts.slice(0, 4),
+    },
+    topNeighborhoods,
+    moreNeighborhoods,
+  };
+}
+
